@@ -107,7 +107,8 @@ export default function ChatScreen({ currentUser, otherUser, onBack, onStatusCli
                         (newMsg.sender_id === otherUser.id && newMsg.receiver_id === currentUser.id)) {
                         setMessages(prev => {
                             if (prev.find(m => m.id === newMsg.id)) return prev
-                            return [...prev, newMsg]
+                            const next = [...prev, newMsg]
+                            return next.sort((a, b) => new Date(a.created_at) - new Date(b.created_at))
                         })
                         if (newMsg.receiver_id === currentUser.id) markSingleMessageSeen(newMsg.id)
                     }
@@ -162,7 +163,7 @@ export default function ChatScreen({ currentUser, otherUser, onBack, onStatusCli
             supabase.removeChannel(statusChannel)
             window.removeEventListener('visibilitychange', handleFocus)
         }
-    }, [currentUser, otherUser])
+    }, [currentUser.id, otherUser.id])
 
     useEffect(() => {
         if (isInitialMount.current) {

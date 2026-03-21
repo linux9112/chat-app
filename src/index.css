@@ -28,21 +28,23 @@ body {
   margin: 0;
   display: flex;
   justify-content: center;
+  overflow: hidden;
 }
 
 #root {
   width: 100%;
-  height: 100%;
+  height: 100vh;
   max-width: 800px;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 
 .app-container {
   display: flex;
   flex-direction: column;
-  height: 100%;
+  height: 100vh;
   width: 100%;
   background-color: var(--bg-chat);
   position: relative;
@@ -176,6 +178,7 @@ body {
 .message-list-container {
   flex: 1;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 1rem;
   display: flex;
   flex-direction: column;
@@ -498,17 +501,9 @@ body {
 
 /* Chat List / Updates Tab */
 .chat-list-screen,
-.updates-tab-screen {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  background-color: var(--bg-chat);
-}
-
+.updates-tab-screen,
 .chat-screen {
-  height: 100vh;
-  width: 100%;
+  flex: 1;
   display: flex;
   flex-direction: column;
   overflow: hidden;
