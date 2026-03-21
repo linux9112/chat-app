@@ -14,6 +14,7 @@ export default function ChatScreen({ currentUser, otherUser, onBack, onStatusCli
     const [text, setText] = useState('')
     const [savedName, setSavedName] = useState('')
     const bottomRef = useRef(null)
+    const inputRef = useRef(null)
 
     const [activeMessage, setActiveMessage] = useState(null)
     const [modalConfig, setModalConfig] = useState({ isOpen: false })
@@ -201,6 +202,15 @@ export default function ChatScreen({ currentUser, otherUser, onBack, onStatusCli
         }
         setText('')
         stopTyping()
+        
+        setTimeout(() => {
+            if (inputRef.current) {
+                inputRef.current.focus()
+            }
+            if (bottomRef.current) {
+                bottomRef.current.scrollIntoView({ behavior: 'smooth' })
+            }
+        }, 50)
     }
 
     const formatTime = (isoString) => isoString ? new Date(isoString).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''
@@ -427,12 +437,19 @@ export default function ChatScreen({ currentUser, otherUser, onBack, onStatusCli
                 <div ref={bottomRef} />
             </div>
 
-            <form className="message-input-form" onSubmit={handleSend} onClick={() => setShowTopMenu(false)}>
+            <form className="message-input-form" onSubmit={handleSend} onClick={() => setShowTopMenu(false)} autoComplete="off">
                 <input
+                    ref={inputRef}
                     type="text"
+                    name="chat_message_input_xyz123"
                     className="message-input"
                     placeholder="Type a message"
                     value={text}
+                    autoComplete="off"
+                    autoCorrect="off"
+                    autoCapitalize="off"
+                    spellCheck={false}
+                    inputMode="text"
                     onChange={e => {
                         setText(e.target.value)
                         if (!isTypingRef.current) {

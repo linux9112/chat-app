@@ -173,11 +173,17 @@ export default function StatusViewer({ statuses, currentUser, onClose, senderNam
 
             {/* Reply Bottom Bar */}
             {!isOwn && (
-                <form className="status-reply-bar" onSubmit={handleReply} style={{ zIndex: 20 }}>
+                <form className="status-reply-bar" onSubmit={handleReply} style={{ zIndex: 20 }} autoComplete="off">
                     <input
                         type="text"
+                        name="status_reply_input_xyz987"
                         placeholder="Reply..."
                         value={replyText}
+                        autoComplete="off"
+                        autoCorrect="off"
+                        autoCapitalize="off"
+                        spellCheck={false}
+                        inputMode="text"
                         onFocus={() => setIsPaused(true)}
                         onBlur={() => setIsPaused(false)}
                         onChange={e => setReplyText(e.target.value)}
