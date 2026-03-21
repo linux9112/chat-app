@@ -81,8 +81,6 @@ body {
   height: 60px;
   flex-shrink: 0;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
-  position: sticky;
-  top: 0;
   width: 100%;
   z-index: 50;
 }
@@ -139,8 +137,6 @@ body {
   align-items: center;
   height: 60px;
   flex-shrink: 0;
-  position: sticky;
-  bottom: 0;
   width: 100%;
   z-index: 50;
 }

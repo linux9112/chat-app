@@ -70,7 +70,7 @@ export default function ChatScreen({ currentUser, otherUser, onBack, onStatusCli
 
     useEffect(() => {
         if (messages.length > 0) {
-            const cacheMsgs = messages.slice(-100)
+            const cacheMsgs = messages.slice(-1000)
             localStorage.setItem(cacheKey, JSON.stringify(cacheMsgs))
         }
     }, [messages, cacheKey])
@@ -84,7 +84,7 @@ export default function ChatScreen({ currentUser, otherUser, onBack, onStatusCli
             const { data: msgs } = await supabase.from('messages').select('*')
                 .or(`and(sender_id.eq.${currentUser.id},receiver_id.eq.${otherUser.id}),and(sender_id.eq.${otherUser.id},receiver_id.eq.${currentUser.id})`)
                 .order('created_at', { ascending: false })
-                .limit(100)
+                .limit(1000)
 
             if (msgs) {
                 const chronological = msgs.reverse()
