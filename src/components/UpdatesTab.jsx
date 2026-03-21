@@ -12,6 +12,7 @@ export default function UpdatesTab({ currentUser, onNavigateToChat }) {
     const [isAddingStatus, setIsAddingStatus] = useState(false)
     const [contacts, setContacts] = useState([])
     const [allUsers, setAllUsers] = useState([])
+    const [typingUsers, setTypingUsers] = useState({})
 
     useEffect(() => {
         async function fetchData() {
@@ -49,6 +50,11 @@ export default function UpdatesTab({ currentUser, onNavigateToChat }) {
         fetchData()
 
         const channel = supabase.channel('updates_tab')
+            .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'users' }, (payload) => {
+                if (payload.new && payload.new.id !== currentUser.id) {
+                    setTypingUsers(prev => ({ ...prev, [payload.new.id]: payload.new }))
+                }
+            })
             .on('postgres_changes', { event: '*', schema: 'public', table: 'status' }, () => {
                 fetchData()
             }).subscribe()
@@ -113,7 +119,24 @@ export default function UpdatesTab({ currentUser, onNavigateToChat }) {
 
                 <div className="status-section-title" style={{ marginTop: '15px' }}>Recent updates</div>
 
-                {groupedStatuses.length === 0 ? (
+                {/* Floating Typing Indicators for users who don't have a recent status */}
+                {Object.values(typingUsers).filter(t => t.is_typing_status && !groupedStatuses.find(g => g.senderId === t.id)).map(t => (
+                    <div key={`typing-${t.id}`} className="status-list-item">
+                         <div className="avatar">
+                              <span className="avatar-initial">{getSenderName(t.id).charAt(0).toUpperCase()}</span>
+                         </div>
+                         <div className="status-info">
+                              <div className="chat-item-top">
+                                  <div className="status-name">{getSenderName(t.id)}</div>
+                              </div>
+                              <div className="last-message-text">
+                                  <span style={{ color: '#25D366', fontStyle: 'italic' }}>typing a status...</span>
+                              </div>
+                         </div>
+                    </div>
+                ))}
+
+                {groupedStatuses.length === 0 && !Object.values(typingUsers).find(t => t.is_typing_status) ? (
                     <div className="empty-chat" style={{ marginTop: '20px', color: 'var(--text-muted)' }}>
                         No status yet
                     </div>
@@ -135,7 +158,9 @@ export default function UpdatesTab({ currentUser, onNavigateToChat }) {
                                         <div className="status-time">{new Date(latest.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</div>
                                     </div>
                                     <div className="last-message-text">
-                                        {textPreview}
+                                        {typingUsers[group.senderId]?.is_typing_status ? (
+                                            <span style={{ color: '#25D366', fontStyle: 'italic' }}>typing a status...</span>
+                                        ) : textPreview}
                                     </div>
                                 </div>
                             </div>

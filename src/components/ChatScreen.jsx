@@ -20,6 +20,54 @@ export default function ChatScreen({ currentUser, otherUser, onBack, onStatusCli
     const [showTopMenu, setShowTopMenu] = useState(false)
     const [activeStoryStatuses, setActiveStoryStatuses] = useState(null)
 
+    const [otherUserPresence, setOtherUserPresence] = useState({ isOnline: false, lastSeen: null })
+    const [isOtherUserTyping, setIsOtherUserTyping] = useState(false)
+    const [isOtherUserTypingStatus, setIsOtherUserTypingStatus] = useState(false)
+    const [hasUnseenStatus, setHasUnseenStatus] = useState(false)
+
+    const typingTimeoutRef = useRef(null)
+    const isTypingRef = useRef(false)
+
+    const popupTypingTimeoutRef = useRef(null)
+    const isPopupTypingRef = useRef(false)
+
+    const handlePopupTyping = () => {
+        if (!isPopupTypingRef.current) {
+            isPopupTypingRef.current = true
+            supabase.from('users').update({ is_typing_status: true }).eq('id', currentUser.id).then(() => {})
+        }
+        if (popupTypingTimeoutRef.current) clearTimeout(popupTypingTimeoutRef.current)
+        popupTypingTimeoutRef.current = setTimeout(() => {
+            isPopupTypingRef.current = false
+            supabase.from('users').update({ is_typing_status: false }).eq('id', currentUser.id).then(() => {})
+        }, 1200)
+    }
+
+    const handlePopupStopTyping = () => {
+        if (popupTypingTimeoutRef.current) clearTimeout(popupTypingTimeoutRef.current)
+        if (isPopupTypingRef.current) {
+            isPopupTypingRef.current = false
+            supabase.from('users').update({ is_typing_status: false }).eq('id', currentUser.id).then(() => {})
+        }
+    }
+
+    const stopTyping = async () => {
+        if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current)
+        if (isTypingRef.current) {
+            isTypingRef.current = false
+            await supabase.from('users').update({
+                is_typing: false
+            }).eq('id', currentUser.id)
+        }
+    }
+
+    useEffect(() => {
+        return () => {
+            stopTyping()
+            handlePopupStopTyping()
+        }
+    }, [])
+
     useEffect(() => {
         if (messages.length > 0) {
             const cacheMsgs = messages.slice(-100)
@@ -43,6 +91,11 @@ export default function ChatScreen({ currentUser, otherUser, onBack, onStatusCli
                 setMessages(chronological)
                 markMessagesAsSeen(chronological)
             }
+
+            const { data: uPresence } = await supabase.from('users').select('is_online, last_seen').eq('id', otherUser.id).maybeSingle()
+            if (uPresence) {
+                setOtherUserPresence({ isOnline: uPresence.is_online, lastSeen: uPresence.last_seen })
+            }
         }
         loadData()
 
@@ -63,9 +116,52 @@ export default function ChatScreen({ currentUser, otherUser, onBack, onStatusCli
                 } else if (payload.eventType === 'DELETE') {
                     setMessages(prev => prev.filter(m => m.id !== payload.old.id))
                 }
-            }).subscribe()
+            })
+            .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'users', filter: `id=eq.${otherUser.id}` }, (payload) => {
+                setOtherUserPresence(prev => ({
+                    isOnline: payload.new.is_online !== undefined ? payload.new.is_online : prev.isOnline,
+                    lastSeen: payload.new.last_seen !== undefined ? payload.new.last_seen : prev.lastSeen
+                }))
+                if (payload.new.is_typing !== undefined) {
+                    setIsOtherUserTyping(payload.new.is_typing)
+                }
+                if (payload.new.is_typing_status !== undefined) {
+                    setIsOtherUserTypingStatus(payload.new.is_typing_status)
+                }
+            })
+            .subscribe()
 
-        return () => supabase.removeChannel(channel)
+        const handleFocus = async () => {
+            if (!document.hidden) {
+                const { data: uPresence } = await supabase.from('users').select('is_online, last_seen').eq('id', otherUser.id).maybeSingle()
+                if (uPresence) {
+                    setOtherUserPresence({ isOnline: uPresence.is_online, lastSeen: uPresence.last_seen })
+                }
+            }
+        }
+        window.addEventListener('visibilitychange', handleFocus)
+
+        const fetchUnseenStatus = async () => {
+            const { count } = await supabase
+                .from('status')
+                .select('*', { count: 'exact', head: true })
+                .eq('sender_id', otherUser.id)
+                .eq('is_seen', false)
+            setHasUnseenStatus(count && count > 0)
+        }
+        fetchUnseenStatus()
+
+        const statusChannel = supabase.channel('chatscreen_status')
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'status', filter: `sender_id=eq.${otherUser.id}` }, () => {
+                fetchUnseenStatus()
+            })
+            .subscribe()
+
+        return () => {
+            supabase.removeChannel(channel)
+            supabase.removeChannel(statusChannel)
+            window.removeEventListener('visibilitychange', handleFocus)
+        }
     }, [currentUser, otherUser])
 
     useEffect(() => {
@@ -103,9 +199,32 @@ export default function ChatScreen({ currentUser, otherUser, onBack, onStatusCli
             })
         }
         setText('')
+        stopTyping()
     }
 
     const formatTime = (isoString) => isoString ? new Date(isoString).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''
+    
+    const formatDateLabel = (isoString) => {
+        if (!isoString) return ''
+        const date = new Date(isoString)
+        const today = new Date()
+        const yesterday = new Date(today)
+        yesterday.setDate(yesterday.getDate() - 1)
+
+        if (date.toDateString() === today.toDateString()) {
+            return 'Today'
+        } else if (date.toDateString() === yesterday.toDateString()) {
+            return 'Yesterday'
+        } else {
+            return date.toLocaleDateString('default', { day: 'numeric', month: 'long', year: 'numeric' })
+        }
+    }
+
+    const isSameDay = (d1, d2) => {
+        if (!d1 || !d2) return false;
+        return new Date(d1).toDateString() === new Date(d2).toDateString();
+    }
+
     const renderTicks = (msg) => {
         if (msg.sender_id !== currentUser.id) return null
         if (msg.status === 'sent') return <span className="tick tick-sent" style={{ marginRight: '4px' }}>✓</span>
@@ -141,19 +260,25 @@ export default function ChatScreen({ currentUser, otherUser, onBack, onStatusCli
     const handleStatusReplyIconClick = (msg) => {
         setModalConfig({
             isOpen: true, type: 'prompt', title: 'Post to Status', message: `Share to status: "${msg.text}"`, initialValue: '',
+            onChange: handlePopupTyping,
             onConfirm: async (val) => {
+                handlePopupStopTyping()
                 if (val !== null) {
                     await supabase.from('status').insert({
                         type: 'reply',
                         original_message: msg.text,
                         reply_text: val.trim(),
                         sender_id: currentUser.id,
+                        is_seen: false,
                         created_at: new Date().toISOString()
                     })
                 }
                 setModalConfig({ isOpen: false })
             },
-            onClose: () => setModalConfig({ isOpen: false })
+            onClose: () => {
+                handlePopupStopTyping()
+                setModalConfig({ isOpen: false })
+            }
         })
     }
 
@@ -174,7 +299,9 @@ export default function ChatScreen({ currentUser, otherUser, onBack, onStatusCli
         const msg = activeMessage
         setModalConfig({
             isOpen: true, type: 'prompt', title: 'Reply in Status', message: `Quoting: "${msg.text}"`, initialValue: '',
+            onChange: handlePopupTyping,
             onConfirm: async (val) => {
+                handlePopupStopTyping()
                 if (val && val.trim()) {
                     await supabase.from('status').insert({
                         type: 'reply',
@@ -186,7 +313,10 @@ export default function ChatScreen({ currentUser, otherUser, onBack, onStatusCli
                 }
                 setModalConfig({ isOpen: false })
             },
-            onClose: () => setModalConfig({ isOpen: false })
+            onClose: () => {
+                handlePopupStopTyping()
+                setModalConfig({ isOpen: false })
+            }
         })
         setActiveMessage(null)
     }
@@ -213,10 +343,26 @@ export default function ChatScreen({ currentUser, otherUser, onBack, onStatusCli
                     <div className="avatar" style={{ width: 36, height: 36 }}>
                         <span className="avatar-initial">{savedName.charAt(0).toUpperCase()}</span>
                     </div>
-                    <div className="user-name">{savedName}</div>
+                    <div style={{ display: 'flex', flexDirection: 'column' }}>
+                        <div className="user-name" style={{ lineHeight: '1.2' }}>{savedName}</div>
+                        {isOtherUserTyping ? (
+                            <span style={{ color: '#25D366', fontStyle: 'italic', fontSize: '0.8rem' }}>typing...</span>
+                        ) : isOtherUserTypingStatus ? (
+                            <span style={{ color: '#25D366', fontStyle: 'italic', fontSize: '0.8rem' }}>typing a status...</span>
+                        ) : otherUserPresence.isOnline ? (
+                            <span style={{ color: '#25D366', fontSize: '0.8rem' }}>Online</span>
+                        ) : otherUserPresence.lastSeen ? (
+                            <span style={{ color: 'rgba(255,255,255,0.7)', fontSize: '0.8rem' }}>Last seen {formatTime(otherUserPresence.lastSeen)}</span>
+                        ) : null}
+                    </div>
                 </div>
                 <div className="top-bar-right" style={{ position: 'relative' }}>
-                    <button className="icon-btn" onClick={handleEyeClick}><Eye size={22} /></button>
+                    <button className="icon-btn" onClick={handleEyeClick} style={{ position: 'relative' }}>
+                        <Eye size={22} />
+                        {hasUnseenStatus && (
+                            <div style={{ position: 'absolute', top: '4px', right: '4px', width: '8px', height: '8px', backgroundColor: '#25D366', borderRadius: '50%' }}></div>
+                        )}
+                    </button>
                     <button className="icon-btn" onClick={() => setShowTopMenu(!showTopMenu)}><MoreVertical size={22} /></button>
 
                     {showTopMenu && (
@@ -228,39 +374,50 @@ export default function ChatScreen({ currentUser, otherUser, onBack, onStatusCli
             </div>
 
             <div className="chat-messages-container message-list-container" onClick={() => setShowTopMenu(false)}>
-                {messages.map(msg => {
+                {messages.map((msg, index) => {
                     const isOwn = msg.sender_id === currentUser.id
+                    const showDate = index === 0 || !isSameDay(messages[index - 1].created_at, msg.created_at)
+
                     return (
-                        <div key={msg.id} className={`message-wrapper ${isOwn ? 'own-message' : 'other-message'}`}>
-                            <div
-                                className="message-bubble"
-                                onTouchStart={() => { window.pressTimer = setTimeout(() => setActiveMessage(msg), 600) }}
-                                onTouchEnd={() => clearTimeout(window.pressTimer)}
-                                onMouseDown={() => { window.pressTimer = setTimeout(() => setActiveMessage(msg), 600) }}
-                                onMouseUp={() => clearTimeout(window.pressTimer)}
-                                onMouseLeave={() => clearTimeout(window.pressTimer)}
-                                style={{ background: isOwn ? 'var(--bg-own-msg)' : 'var(--bg-other-msg)' }}
-                            >
-                                {msg.original_message ? (
-                                    <>
-                                        <div className="message-reply-preview">
-                                            <span>{msg.original_message}</span>
-                                        </div>
+                        <div key={msg.id}>
+                            {showDate && (
+                                <div style={{ display: 'flex', justifyContent: 'center', margin: '15px 0' }}>
+                                    <span style={{ backgroundColor: 'rgba(255, 255, 255, 0.1)', color: 'rgba(255, 255, 255, 0.8)', padding: '5px 12px', borderRadius: '10px', fontSize: '0.85rem' }}>
+                                        {formatDateLabel(msg.created_at)}
+                                    </span>
+                                </div>
+                            )}
+                            <div className={`message-wrapper ${isOwn ? 'own-message' : 'other-message'}`}>
+                                <div
+                                    className="message-bubble"
+                                    onTouchStart={() => { window.pressTimer = setTimeout(() => setActiveMessage(msg), 600) }}
+                                    onTouchEnd={() => clearTimeout(window.pressTimer)}
+                                    onMouseDown={() => { window.pressTimer = setTimeout(() => setActiveMessage(msg), 600) }}
+                                    onMouseUp={() => clearTimeout(window.pressTimer)}
+                                    onMouseLeave={() => clearTimeout(window.pressTimer)}
+                                    style={{ background: isOwn ? 'var(--bg-own-msg)' : 'var(--bg-other-msg)' }}
+                                >
+                                    {msg.original_message ? (
+                                        <>
+                                            <div className="message-reply-preview">
+                                                <span>{msg.original_message}</span>
+                                            </div>
+                                            <div className="message-text">{msg.text}</div>
+                                        </>
+                                    ) : (
                                         <div className="message-text">{msg.text}</div>
-                                    </>
-                                ) : (
-                                    <div className="message-text">{msg.text}</div>
-                                )}
-                                <div className="message-meta" style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                                    <div
-                                        onClick={(e) => { e.stopPropagation(); handleStatusReplyIconClick(msg); }}
-                                        style={{ cursor: 'pointer', opacity: 0.7 }}
-                                        title="Share to Status"
-                                    >
-                                        <ArrowUpRight size={14} />
+                                    )}
+                                    <div className="message-meta" style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                        <div
+                                            onClick={(e) => { e.stopPropagation(); handleStatusReplyIconClick(msg); }}
+                                            style={{ cursor: 'pointer', opacity: 0.7 }}
+                                            title="Share to Status"
+                                        >
+                                            <ArrowUpRight size={14} />
+                                        </div>
+                                        <span className="message-time">{formatTime(msg.created_at)}</span>
+                                        {renderTicks(msg)}
                                     </div>
-                                    <span className="message-time">{formatTime(msg.created_at)}</span>
-                                    {renderTicks(msg)}
                                 </div>
                             </div>
                         </div>
@@ -275,7 +432,22 @@ export default function ChatScreen({ currentUser, otherUser, onBack, onStatusCli
                     className="message-input"
                     placeholder="Type a message"
                     value={text}
-                    onChange={e => setText(e.target.value)}
+                    onChange={e => {
+                        setText(e.target.value)
+                        if (!isTypingRef.current) {
+                            isTypingRef.current = true
+                            supabase.from('users').update({
+                                is_typing: true
+                            }).eq('id', currentUser.id).then(() => { }) // fire and forget
+                        }
+                        if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current)
+                        typingTimeoutRef.current = setTimeout(() => {
+                            isTypingRef.current = false
+                            supabase.from('users').update({
+                                is_typing: false
+                            }).eq('id', currentUser.id).then(() => { })
+                        }, 2000)
+                    }}
                 />
                 <button type="submit" className="send-btn" disabled={!text.trim()}>
                     <Send size={20} />
@@ -303,6 +475,7 @@ export default function ChatScreen({ currentUser, otherUser, onBack, onStatusCli
                     title={modalConfig.title}
                     message={modalConfig.message}
                     initialValue={modalConfig.initialValue}
+                    onChange={modalConfig.onChange}
                     onConfirm={modalConfig.onConfirm || (() => setModalConfig({ isOpen: false }))}
                     onClose={modalConfig.onClose || (() => setModalConfig({ isOpen: false }))}
                 />

@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react'
-import { supabase } from './lib/supabase'
+import { useState, useEffect, useRef } from 'react'
+import { supabase, supabaseUrl, supabaseKey } from './lib/supabase'
 import Login from './components/Login'
 import ChatList from './components/ChatList'
 import ChatScreen from './components/ChatScreen'
@@ -10,6 +10,7 @@ function App() {
   const [user, setUser] = useState(null)
   const [activeTab, setActiveTab] = useState('chats')
   const [activeChatUser, setActiveChatUser] = useState(null)
+  const presenceDebounceRef = useRef(null)
 
   useEffect(() => {
     const savedUser = localStorage.getItem('chat_user')
@@ -31,12 +32,90 @@ function App() {
     return () => window.removeEventListener('popstate', handlePopState)
   }, [])
 
+  // Online / Offline Presence Tracking
+  useEffect(() => {
+    if (!user) return
+
+    const setOnlineStatus = async (isOnline) => {
+      try {
+        await supabase
+          .from('users')
+          .update({
+            is_online: isOnline,
+            last_seen: isOnline ? null : new Date().toISOString()
+          })
+          .eq('id', user.id)
+      } catch (err) {
+        console.error("Presence update error:", err)
+      }
+    }
+
+    // Set online on mount
+    setOnlineStatus(true)
+
+    const handleVisibilityChange = () => {
+      if (presenceDebounceRef.current) {
+        clearTimeout(presenceDebounceRef.current)
+      }
+
+      presenceDebounceRef.current = setTimeout(() => {
+        if (document.hidden) {
+          setOnlineStatus(false)
+        } else {
+          setOnlineStatus(true)
+        }
+      }, 1000) // 1sec strict debounce
+    }
+
+    const setOfflineNow = () => {
+        try {
+            fetch(`${supabaseUrl}/rest/v1/users?id=eq.${user.id}`, {
+                method: 'PATCH',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'apikey': supabaseKey,
+                    'Authorization': `Bearer ${supabaseKey}`,
+                    'Prefer': 'return=minimal'
+                },
+                body: JSON.stringify({ is_online: false, last_seen: new Date().toISOString() }),
+                keepalive: true
+            })
+        } catch (e) {
+            console.error('Keepalive fetch failed', e)
+        }
+        setOnlineStatus(false)
+    }
+
+    window.addEventListener('visibilitychange', handleVisibilityChange)
+    window.addEventListener('beforeunload', setOfflineNow)
+    window.addEventListener('pagehide', setOfflineNow)
+
+    // Failsafe heartbeat
+    const heartbeat = setInterval(() => {
+        if (!document.hidden) {
+            setOnlineStatus(true)
+        }
+    }, 45000)
+
+    return () => {
+      window.removeEventListener('visibilitychange', handleVisibilityChange)
+      window.removeEventListener('beforeunload', setOfflineNow)
+      window.removeEventListener('pagehide', setOfflineNow)
+      clearInterval(heartbeat)
+      if (presenceDebounceRef.current) clearTimeout(presenceDebounceRef.current)
+      setOnlineStatus(false)
+    }
+  }, [user])
+
   const handleLogin = (loggedInUser) => {
     localStorage.setItem('chat_user', JSON.stringify(loggedInUser))
     setUser(loggedInUser)
   }
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    if (user) {
+        await supabase.from('users').update({ is_online: false, last_seen: new Date().toISOString() }).eq('id', user.id)
+    }
     Object.keys(localStorage).forEach(key => {
       if (key.startsWith('chat_cache_')) {
         localStorage.removeItem(key)

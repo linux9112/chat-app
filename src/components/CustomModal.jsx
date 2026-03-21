@@ -1,7 +1,14 @@
 import { useState, useEffect } from 'react'
 
-export default function CustomModal({ isOpen, type, title, message, initialValue = '', onConfirm, onClose }) {
+export default function CustomModal({ isOpen, type, title, message, initialValue = '', onConfirm, onClose, onChange }) {
     const [inputValue, setInputValue] = useState(initialValue)
+
+    const getDynamicStyle = (text) => {
+        const len = text ? text.length : 0;
+        if (len < 20) return { fontSize: '1.4rem', fontWeight: 'bold' };
+        if (len < 60) return { fontSize: '1.1rem', fontWeight: 'bold' };
+        return { fontSize: '0.95rem', fontWeight: 'normal' };
+    }
 
     useEffect(() => {
         setInputValue(initialValue)
@@ -26,13 +33,24 @@ export default function CustomModal({ isOpen, type, title, message, initialValue
                 {message && <div style={{ marginBottom: '20px', color: 'var(--text-muted)', fontSize: '0.95rem' }}>{message}</div>}
 
                 {type === 'prompt' && (
-                    <input
+                    <textarea
                         autoFocus
                         className="glass-input"
-                        style={{ width: '100%', marginBottom: '20px' }}
+                        style={{ width: '100%', marginBottom: '20px', minHeight: '60px', maxHeight: '150px', resize: 'none', transition: 'all 0.3s ease', textAlign: 'center', boxSizing: 'border-box', overflowY: 'auto', ...getDynamicStyle(inputValue) }}
                         value={inputValue}
                         placeholder="Type here..."
-                        onChange={e => setInputValue(e.target.value)}
+                        onChange={e => {
+                            setInputValue(e.target.value)
+                            if (onChange) onChange(e.target.value)
+                        }}
+                        onKeyDown={e => {
+                            if (e.key === 'Enter' && !e.shiftKey) {
+                                e.preventDefault()
+                                if (inputValue.trim()) {
+                                    handleConfirm()
+                                }
+                            }
+                        }}
                     />
                 )}
 

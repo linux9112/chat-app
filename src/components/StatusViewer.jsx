@@ -12,6 +12,23 @@ export default function StatusViewer({ statuses, currentUser, onClose, senderNam
     const activeStatus = statuses[currentIndex]
     const isOwn = activeStatus.sender_id === currentUser.id
 
+    useEffect(() => {
+        if (!isOwn && activeStatus && activeStatus.is_seen === false) {
+            supabase.from('status').update({ is_seen: true }).eq('id', activeStatus.id).then(() => {
+                activeStatus.is_seen = true
+            })
+        }
+    }, [activeStatus, isOwn])
+
+    const getDynamicStyle = (text) => {
+        const len = text ? text.length : 0;
+        if (len < 30) return { fontSize: '2.8rem', fontWeight: 'bold', lineHeight: '1.2' };
+        if (len < 80) return { fontSize: '2.0rem', fontWeight: 'bold', lineHeight: '1.3' };
+        if (len < 150) return { fontSize: '1.5rem', fontWeight: '500', lineHeight: '1.4' };
+        return { fontSize: '1.2rem', fontWeight: 'normal', lineHeight: '1.5' };
+    }
+
+
     const handleDelete = async () => {
         await supabase.from('status').delete().eq('id', activeStatus.id)
         setShowDeleteConfirm(false)
@@ -142,12 +159,12 @@ export default function StatusViewer({ statuses, currentUser, onClose, senderNam
                         </div>
                     )}
                     {activeStatus.reply_text && (
-                        <div className="status-main-text" style={{ fontSize: '2.5rem', color: '#fff', textShadow: '0 2px 5px rgba(0,0,0,0.6)' }}>
+                        <div className="status-main-text" style={{ ...getDynamicStyle(activeStatus.reply_text), color: '#fff', textShadow: '0 2px 5px rgba(0,0,0,0.6)', transition: 'all 0.3s ease', textAlign: 'center', wordWrap: 'break-word', whiteSpace: 'pre-wrap', width: '100%' }}>
                             {activeStatus.reply_text}
                         </div>
                     )}
                     {!activeStatus.reply_text && activeStatus.type !== 'reply' && (
-                        <div className="status-main-text" style={{ fontSize: '2.5rem', color: '#fff', textShadow: '0 2px 5px rgba(0,0,0,0.6)' }}>
+                        <div className="status-main-text" style={{ ...getDynamicStyle(activeStatus.original_message), color: '#fff', textShadow: '0 2px 5px rgba(0,0,0,0.6)', transition: 'all 0.3s ease', textAlign: 'center', wordWrap: 'break-word', whiteSpace: 'pre-wrap', width: '100%' }}>
                             {activeStatus.original_message}
                         </div>
                     )}

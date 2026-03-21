@@ -4,6 +4,25 @@ import { Search, MessageCircle, LogOut } from 'lucide-react'
 
 export default function ChatList({ currentUser, onSelectChat, onLogout }) {
     const [chats, setChats] = useState([])
+    const [typingUsers, setTypingUsers] = useState({})
+    const [unseenStatusUsers, setUnseenStatusUsers] = useState([])
+
+    const loadUnseenStatuses = async (users) => {
+        if (!users || users.length === 0) return
+        const userIds = users.filter(u => u.id !== currentUser.id).map(u => u.id)
+        if (userIds.length === 0) return
+        
+        const { data: statuses } = await supabase
+            .from('status')
+            .select('sender_id')
+            .in('sender_id', userIds)
+            .eq('is_seen', false)
+            
+        if (statuses) {
+            const unseenIds = [...new Set(statuses.map(s => s.sender_id))]
+            setUnseenStatusUsers(unseenIds)
+        }
+    }
 
     useEffect(() => {
         async function loadChats() {
@@ -41,6 +60,7 @@ export default function ChatList({ currentUser, onSelectChat, onLogout }) {
                 })
             }
             setChats(newChats)
+            loadUnseenStatuses(users)
         }
 
         loadChats()
@@ -57,8 +77,34 @@ export default function ChatList({ currentUser, onSelectChat, onLogout }) {
             })
             .subscribe()
 
-        return () => supabase.removeChannel(channel)
-    }, [currentUser])
+        const statusChannel = supabase.channel('chatlist_unseen_status')
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'status' }, () => {
+                loadUnseenStatuses(chats.map(c => c.user))
+            })
+            .subscribe()
+
+        return () => {
+             supabase.removeChannel(channel)
+             supabase.removeChannel(statusChannel)
+        }
+    }, [currentUser, chats])
+
+    useEffect(() => {
+        if (chats.length === 0) return
+
+        const userIds = chats.map(c => c.user.id).join(',')
+        const filterStr = `id=in.(${userIds})`
+
+        const typingChannel = supabase.channel('chatlist_users')
+            .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'users', filter: filterStr }, (payload) => {
+                setTypingUsers(prev => ({ ...prev, [payload.new.id]: payload.new }))
+            })
+            .subscribe()
+
+        return () => {
+            supabase.removeChannel(typingChannel)
+        }
+    }, [chats])
 
     const formatTime = (isoString) => {
         if (!isoString) return ''
@@ -97,8 +143,11 @@ export default function ChatList({ currentUser, onSelectChat, onLogout }) {
             <div className="chats-container">
                 {chats.map(chat => (
                     <div key={chat.user.id} className="chat-list-item" onClick={() => onSelectChat(chat.user)}>
-                        <div className="avatar">
+                        <div className="avatar" style={{ position: 'relative' }}>
                             <span className="avatar-initial">{chat.savedName.charAt(0).toUpperCase()}</span>
+                            {unseenStatusUsers.includes(chat.user.id) && (
+                                <div style={{ position: 'absolute', top: 0, right: 0, width: '12px', height: '12px', backgroundColor: '#25D366', borderRadius: '50%', border: '2px solid var(--bg-main)' }}></div>
+                            )}
                         </div>
                         <div className="chat-item-content">
                             <div className="chat-item-top">
@@ -109,7 +158,13 @@ export default function ChatList({ currentUser, onSelectChat, onLogout }) {
                                 <div style={{ display: 'flex', alignItems: 'center', overflow: 'hidden', flex: 1 }}>
                                     {chat.lastMessage && renderTicks(chat.lastMessage)}
                                     <span className="last-message-text" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                        {chat.lastMessage ? chat.lastMessage.text : 'Tap to start chatting'}
+                                        {typingUsers[chat.user.id]?.is_typing_status || chat.user?.is_typing_status ? (
+                                            <span style={{ color: '#25D366', fontStyle: 'italic' }}>typing a status...</span>
+                                        ) : typingUsers[chat.user.id]?.is_typing || chat.user?.is_typing ? (
+                                            <span style={{ color: '#25D366', fontStyle: 'italic' }}>typing...</span>
+                                        ) : (
+                                            chat.lastMessage ? chat.lastMessage.text : 'Tap to start chatting'
+                                        )}
                                     </span>
                                 </div>
                                 {chat.lastMessage && chat.lastMessage.receiver_id === currentUser.id && chat.lastMessage.status !== 'seen' && (
